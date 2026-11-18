@@ -52,7 +52,7 @@ real dollar cost, guards against loops, cut-off output and stalls, checks before
 
 ## 3. Still open
 
-- Verification of gopls, the TypeScript 5/6 language server, rust-analyzer, clangd and local embeddings
+- Verification of the TypeScript 5/6 language server, rust-analyzer, clangd and local embeddings
   (see `HANDOFF.md`), and of the Rust, Java and other toolchains.
 - Not built (left out on purpose): browser automation, shell sandbox, security-report renderer,
   pasting images into the prompt.

@@ -259,7 +259,7 @@ Layout: `agent/` the loop, guards, streaming, sub-agent · `tools/` everything t
 
 * Approval rules are pattern-based and cannot see inside scripts.
 * Rust, Java and the other non-verified toolchains are untested end to end.
-* Language-server features need the servers installed; `gopls` and the typescript-language-server
+* Language-server features need the servers installed; the typescript-language-server
   path were not exercised here (pyright and TypeScript 7's server were).
 * Code search by description is approximate (embeddings plus BM25 over names, docs and a body preview).
 * Prompt caching depends on the provider and is not controlled by pcoder.

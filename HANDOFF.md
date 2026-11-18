@@ -79,7 +79,10 @@ diffs, shell output blocks switchable with `PCODER_SHOW_SHELL_LOGS`, an active-a
   rust-analyzer and clangd: command construction only.
 - Rust, Java, Kotlin, C#, Ruby, PHP toolchains: detection and parsing only.
 - The ripgrep search path (rg is not installed here; the Python fallback is what ran).
-- Local embeddings (`fastembed`) were never installed or run.
+- Local embeddings (`fastembed`, `PCODER_EMBEDDINGS=local`) were never installed or run.
+- The Linux and macOS path of `setup.sh` (only the Windows run was tested).
+- The skills in `examples/skills/` were checked for valid names and tool names, not used in a real task.
+- The 10 manual test prompts (in the 2026-11-19 log below) have not been run yet by the user.
 - How the full-screen app looks and feels in your terminal (mouse selection, colours, Ctrl+J).
 - The GitHub Actions workflow has never run.
 
@@ -94,7 +97,7 @@ diffs, shell output blocks switchable with `PCODER_SHOW_SHELL_LOGS`, an active-a
 
 `PCODER_BASE_URL`, `PCODER_API_KEY`, `PCODER_MODEL` (required); `PCODER_CONTEXT_LIMIT` 32000,
 `PCODER_MAX_OUTPUT_TOKENS` 8192, `PCODER_SESSION_TOKEN_BUDGET` 4,000,000, `PCODER_DAILY_TOKEN_BUDGET`
-8,000,000, `PCODER_SUMMARY_MODEL` (optional; **not set yet**), `PCODER_VISION_MODEL`, `PCODER_EMBEDDINGS`
+8,000,000, `PCODER_SUMMARY_MODEL` (set to `openai/gpt-oss-20b` in the local `.env`), `PCODER_VISION_MODEL`, `PCODER_EMBEDDINGS`
 (`http`|`local`|`off`), `PCODER_EMBED_MODEL`, `PCODER_RETENTION_DAYS` (90).
 
 Summary-model test (one small conversation, cost per summary): glm-5.3-flash $0.00049, openai/gpt-oss-20b
@@ -111,12 +114,48 @@ gpt-oss-20b for lowest cost.
 
 ## Next steps
 
-1. Rotate the API key; optionally set `PCODER_SUMMARY_MODEL`.
-2. Use it on a real project for a few days; note where it stumbles and add a matching eval task each time.
-3. Use the `lsp` tool on real projects and note where it stumbles.
-4. Install ripgrep (`winget install BurntSushi.ripgrep.MSVC`) for faster search on big repos.
-5. Push to a private GitHub repo to get CI running (`.env` is git-ignored).
-6. Possible later work: a binary build, a shell sandbox, image paste in the TUI.
+1. **Rotate the API key** on OpenRouter (it was pasted into a chat earlier), then put the new key in `.env`.
+2. Run the 10 manual test prompts (log below) on `D:\pcoder-e2e` and fix what does not match.
+3. Delete the stray folder `C:\SERSHPAPPDATAocaltemppcs` (created by a test mistake; the sandbox blocked deleting it).
+4. Use it on a real project for a few days; note where it stumbles and add a matching eval task each time.
+5. Install ripgrep (`winget install BurntSushi.ripgrep.MSVC`) for faster search on big repos.
+6. Check that CI runs on GitHub (the workflow was pushed but has not run yet).
+7. Later, only if wanted: browser automation, a shell sandbox, image paste in the TUI (all deliberately left out for now).
+
+## Log
+
+### 2026-11-18
+- Language servers: `lsp` and `rename_symbol` tools; checked against pyright, gopls and TypeScript 7 (`tsc --lsp`).
+- Documents (`read_document`: PDF, Word, PowerPoint, Excel, OpenDocument, RTF, notebooks), images (`analyze_image`,
+  a separate vision model), project notes (`update_context` writes `PCODER.md`), embeddings for `find_code`
+  (checked with the real provider), auto-context from names in a request, recovery when the provider says the
+  request is too big, duplicate tool-output pruning, housekeeping of old conversations (`retention.py`).
+- Background research helpers (`dispatch_agent_background`, `agent_status`, `stop_agent`), checked with a real model run.
+- Single-file build: `packaging/build_binary.py` makes `dist/pcoder.exe` (about 73 MB); `--version`, `--eval-list` and a
+  real model request with a tool call work from it. Its full-screen mode has not been started.
+- Full-screen app: command popup (`/`), status bar, mouse selection with Ctrl+C, following streamed text, `ui_blocks.py`
+  (code blocks with real line numbers, git-style diffs, shell output blocks switchable with `PCODER_SHOW_SHELL_LOGS`,
+  agents panel), `mdrender.py` (streaming-safe Markdown: Textual's widget took about 440 ms per update), a status row and
+  per-step spinners, and a fix for a crash when the mouse was pressed on a widget being removed (Textual race).
+- Go eval tasks `go_bugfix` and `go_feature` pass against Go 1.27 ($0.0054).
+
+### 2026-11-19
+- One-step setup: `setup.bat` (Windows), `sh setup.sh` (Linux/macOS), `scripts/setup.py`. Asks about JS/TS, Go, Python and
+  local embeddings, installs the language servers, creates `.venv`, installs pcoder, creates `.env` (hidden key prompt),
+  runs the doctor, copies example skills, offers to start. Safe to rerun. Tested on Windows (fresh copy, two runs).
+- `pcoder --doctor` now flags the unedited API key placeholder.
+- Six example skills in `examples/skills/`: `root-cause-debugging`, `self-review`, `safe-refactor`, `write-good-tests`,
+  `understand-a-codebase`, `windows-pitfalls`. A test checks that each loads and names only tools that exist.
+- `PCODER_SKILLS_DIR` in `.env` points pcoder at a skills folder you choose (default `~/.pcoder/skills`).
+- A loaded skill now shows its name when it finishes (`✓ Loaded skill <name>`).
+- Local `.env` updated (not in git): `PCODER_SKILLS_DIR` added; backup kept in the scratchpad.
+- Pushed to `swastik-git/pc_coder` (private): commits `0c7f2ce`, `77a6b64`, `faff348`, `f251205`, `bbe9c9f`.
+- Last full test run: 585 passed, 2 skipped, ruff and mypy clean.
+
+### Manual test prompts
+Run on `D:\pcoder-e2e` (a throwaway project): load a skill, use the root-cause skill on the type error, `find_code`,
+`lsp` diagnostics and definition, read `spec.docx`, a diff from an edit, a background helper with `agent_status`,
+`update_context`, a shell output block, and the spinner and status row. The exact prompts were given in chat.
 
 ## Decisions made (so they are not re-argued)
 
