@@ -225,10 +225,21 @@ the agent in every conversation; the agent loads the whole file with `load_skill
 matches. Up to 30 skills are listed, 12,000 characters each. Good skills are short and concrete:
 commands you always use, conventions, checklists.
 
-This repository ships one example in `examples/skills/`: **`windows-pitfalls`**, a checklist for
-commands, scripts and builds that work elsewhere but fail on Windows (`.cmd` shims, the 260-character
-path limit, cp1252 console errors, line endings, stale PATH). The setup script offers to copy example
-skills into `~/.pcoder/skills/`; it never overwrites a skill you already have.
+This repository ships six skills in `examples/skills/`. Each makes the agent follow a proven
+method with pcoder's own tools:
+
+| Skill | What the agent does with it |
+|---|---|
+| `root-cause-debugging` | Reproduces the bug, narrows it down (including `git bisect`), proves the cause with a failing test, then fixes it |
+| `self-review` | Reviews its own diff before "done": edge cases, callers, concurrency, security, performance, tests |
+| `safe-refactor` | Pins behaviour with tests first, then changes structure in small steps verified after each one |
+| `write-good-tests` | Writes behaviour-level, table-driven tests with boundary cases, and sees each one fail once |
+| `understand-a-codebase` | Maps a new repository, traces one real flow end to end, and saves what it learned to `PCODER.md` |
+| `windows-pitfalls` | Checklist for things that fail only on Windows: `.cmd` shims, 260-character paths, cp1252, line endings, stale PATH |
+
+The setup script offers to copy them into `~/.pcoder/skills/`; it never overwrites a skill you
+already have, so your own edits survive. Delete any you do not want: each listed skill costs about
+20 tokens in every conversation.
 
 ## Develop
 
