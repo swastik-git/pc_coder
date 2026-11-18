@@ -264,6 +264,7 @@ def run_doctor(root: Path) -> int:
             f"{cfg.embed_backend}: {cfg.embed_model or 'default model'}")
         print(f"semantic search embeddings: {embed}")
         print(f"image analysis model: {cfg.vision_model}")
+        print(f"skills folder: {cfg.skills_dir or '~/.pcoder/skills (default)'}")
         print(f"shell output blocks in the app: {'shown' if cfg.show_shell_logs else 'hidden'} "
               "(PCODER_SHOW_SHELL_LOGS)")
     try:

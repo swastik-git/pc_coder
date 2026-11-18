@@ -34,6 +34,7 @@ class LLMConfig:
     embed_backend: str = "http"  # "http" (provider endpoint), "local" (fastembed) or "off"
     embed_model: str | None = None  # default depends on the backend
     show_shell_logs: bool = True  # show command output blocks in the full-screen app
+    skills_dir: Path | None = None  # PCODER_SKILLS_DIR: where your skill .md files are read from
 
 
 def _int_env(name: str, default: int) -> int:
@@ -59,6 +60,11 @@ def _bool_env(name: str, default: bool) -> bool:
     if value in ("0", "false", "no", "off"):
         return False
     raise ConfigError(f"{name} must be true or false, got {raw!r}")
+
+
+def _path_env(name: str) -> Path | None:
+    raw = os.environ.get(name, "").strip().strip('"')
+    return Path(raw).expanduser() if raw else None
 
 
 def default_env_files(project_root: Path) -> list[str]:
@@ -120,4 +126,5 @@ def load_config(env_file: str | Sequence[str] | None = ".env") -> LLMConfig:
         embed_backend=os.environ.get("PCODER_EMBEDDINGS", "http").strip().lower() or "http",
         embed_model=os.environ.get("PCODER_EMBED_MODEL", "").strip() or None,
         show_shell_logs=_bool_env("PCODER_SHOW_SHELL_LOGS", True),
+        skills_dir=_path_env("PCODER_SKILLS_DIR"),
     )

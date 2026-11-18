@@ -238,7 +238,9 @@ method with pcoder's own tools:
 | `windows-pitfalls` | Checklist for things that fail only on Windows: `.cmd` shims, 260-character paths, cp1252, line endings, stale PATH |
 
 The setup script offers to copy them into `~/.pcoder/skills/`; it never overwrites a skill you
-already have, so your own edits survive. Delete any you do not want: each listed skill costs about
+already have, so your own edits survive. Or point pcoder straight at a folder of skills with
+`PCODER_SKILLS_DIR=D:\personal-coder\examples\skills` in your `.env` (the folder you choose, never one
+from a project you cloned). Delete any you do not want: each listed skill costs about
 20 tokens in every conversation.
 
 ## Develop

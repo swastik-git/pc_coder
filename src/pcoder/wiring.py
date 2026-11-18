@@ -112,7 +112,7 @@ def build_runtime(
     checker = ProjectChecker(workspace)
     jobs = JobManager(workspace.root, (state_dir / "jobs") if state_dir else JOBS_DIR)
     index = CodeIndex(workspace.root, (state_dir / "index") if state_dir else INDEX_DIR)
-    skills_dir = (state_dir / "skills") if state_dir else SKILLS_DIR
+    skills_dir = (state_dir / "skills") if state_dir else (cfg.skills_dir or SKILLS_DIR)
     lsp = LspManager(workspace.root)
 
     def on_usage(prompt: int, completion: int, cached: int, cost_micro: int) -> None:
