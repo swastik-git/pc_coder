@@ -1,0 +1,33 @@
+# Secrets and local settings - never commit these
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Build output (rebuild with: python packaging/build_binary.py)
+build/
+dist/
+*.spec
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files pcoder writes while saving a file
+*.pcoder-tmp
+
+# The original design document from another project (contains internal details; keep it local)
+\# Personal Coder Blueprint.md

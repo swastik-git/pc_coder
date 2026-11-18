@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "id": "glm-5.3-flash",
+      "display_name": "GLM-5.3 Flash",
+      "context_length": 32000,
+      "input_usd_per_mtok": 0.15,
+      "output_usd_per_mtok": 0.5
+    },
+    {
+      "id": "z-ai/glm-4.5-air",
+      "display_name": "GLM-4.5 Air (OpenRouter)",
+      "context_length": 128000,
+      "input_usd_per_mtok": 0.14,
+      "output_usd_per_mtok": 0.86
+    }
+  ]
+}

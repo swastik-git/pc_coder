@@ -1,0 +1,75 @@
+[project]
+name = "pcoder"
+dynamic = ["version"]
+description = "A personal coding agent for the terminal: plans, edits, tests and debugs across Python, JavaScript/TypeScript, Go and more, using any OpenAI-compatible model."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+keywords = ["coding agent", "llm", "terminal", "tui", "mcp"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Environment :: Console",
+    "Topic :: Software Development",
+]
+dependencies = [
+    "rich>=13.7",
+    "textual>=0.80",
+    "openai>=1.50",
+    "tiktoken>=0.7",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "ddgs>=9",
+    "mcp>=1.2",
+    "tree-sitter>=0.23",
+    "tree-sitter-javascript>=0.23",
+    "tree-sitter-typescript>=0.23",
+    "tree-sitter-go>=0.23",
+    "pypdf>=4",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+semantic = ["numpy>=1.26"]  # faster vector search; pure Python is used without it
+local-embed = ["fastembed>=0.3", "numpy>=1.26"]  # embeddings on this machine, no API calls
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.17",
+    "mypy>=1.10",
+]
+
+[project.scripts]
+pcoder = "pcoder.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/pcoder/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pcoder"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "pyproject.toml", ".env.example"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["tests"]
+timeout = 60
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true
+warn_unused_configs = true
