@@ -633,7 +633,8 @@ def describe_tool(name: str, args: dict[str, Any]) -> tuple[str, str]:
         "stop_agent": ("Stopping a background helper", "Stopped a background helper"),
         "recall_context": (f"Searching earlier conversation for {query}", "Searched earlier conversation"),
         "read_context_chunk": ("Reading archived conversation", "Read archived conversation"),
-        "load_skill": (f"Loading skill {_short(args.get('name', ''), 30)}", "Loaded a skill"),
+        "load_skill": (f"Loading skill {_short(args.get('name', ''), 30)}",
+                       f"Loaded skill {_short(args.get('name', ''), 30)}"),
         "submit_plan": ("Writing the plan", "Wrote the plan"),
     }
     if name in table:

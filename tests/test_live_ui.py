@@ -195,6 +195,11 @@ def test_every_tool_has_a_readable_description():
     assert len(long) < 90 and long.endswith("…")
 
 
+async def test_a_loaded_skill_is_named_when_it_finishes():
+    running, done = describe_tool("load_skill", {"name": "windows-pitfalls"})
+    assert running == "Loading skill windows-pitfalls" and done == "Loaded skill windows-pitfalls"
+
+
 async def test_a_slow_step_shows_a_spinner_and_a_status_row_then_a_badge_with_the_time(tmp_path):
     release = asyncio.Event()
 
