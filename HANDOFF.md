@@ -16,7 +16,7 @@ built and verified, what is not, and what to do next. `README.md` is the user gu
 
 `setup.bat` (Windows) or `sh setup.sh` (Linux/macOS) after cloning: asks about JS/TS, Go, Python and local
 embeddings, installs the language servers, creates `.venv`, installs pcoder, creates `.env`, runs the doctor and
-offers to start. Safe to rerun. `--yes`, `--dry-run`, `--skip-start` are supported. Only the Windows run was
+offers to copy the example skills from `examples/skills/` into `~/.pcoder/skills/` and to start. Safe to rerun. `--yes`, `--dry-run`, `--skip-start` are supported. Only the Windows run was
 tested; the Linux/macOS path is untested.
 
 ## Run

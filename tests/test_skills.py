@@ -56,3 +56,14 @@ def test_the_system_prompt_lists_skills_only_when_present(skills, tmp_path):
     prompt = build_system_prompt(tmp_path, list_skills(skills))
     assert "go-testing: Table-driven Go tests" in prompt and "load_skill" in prompt
     assert "skills" not in build_system_prompt(tmp_path, {}).split("Platform:")[1]
+
+
+def test_the_example_skill_shipped_in_the_repository_is_valid():
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "examples" / "skills"
+    found = list_skills(folder)
+    assert "windows-pitfalls" in found
+    assert found["windows-pitfalls"].startswith("Windows pitfalls")  # the Description: prefix is dropped
+    text = read_skill("windows-pitfalls", folder)
+    assert text is not None and len(text) < MAX_SKILL_CHARS and "260 characters" in text

@@ -147,6 +147,7 @@ Override or add servers in `~/.pcoder/lsp.json`:
 |---|---|
 | `setup.bat` / `setup.sh` | One-step setup on Windows / Linux and macOS. Thin launchers that call `scripts/setup.py`. |
 | `scripts/setup.py` | The setup program itself (standard library only, so it runs before anything is installed). |
+| `examples/skills/` | Example skills (playbooks) that setup can copy into `~/.pcoder/skills/`. |
 | `pcoder.bat` | Optional shortcut: put its folder on PATH to type `pcoder` instead of `python -m pcoder`. |
 | `packaging/build_binary.py` | Builds the single-file `dist/pcoder.exe` with PyInstaller (see below). |
 | `packaging/entry.py` | The entry point that build uses. |
@@ -192,12 +193,42 @@ each is using. Click a read or command block to expand it. Select text with the 
 spend · `index/` code indexes · `jobs/` background job logs · `logs/pcoder.log` diagnostic log
 (no conversation text) · `evals/` evaluation results · `mcp.json` your MCP servers.
 
-MCP example (`~/.pcoder/mcp.json`):
+## Your own settings files: `mcp.json`, `lsp.json`, `skills/`
+
+Three optional things live in `~/.pcoder/` on each machine (`C:\Users\<you>\.pcoder\` on Windows).
+They are never in the repository and never read from a project folder, because a cloned repository
+must not be able to start programs on your machine or give the agent instructions it trusts. A new
+machine needs **none** of them to work; copy them over only if you made them.
+
+**`mcp.json` - extra tools from MCP servers.** Each server is a program pcoder starts at launch; its
+tools are added to the agent (`/mcp` shows them). Tools the server marks read-only run freely; any
+other tool asks for approval the first time it is used in a session. Their output is treated as
+untrusted, like web pages. Tokens go in `env`, which is why this file stays out of git.
 
 ```json
 {"servers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
                         "env": {"GITHUB_TOKEN": "..."}}}}
 ```
+
+**`lsp.json` - language server overrides.** Not needed for the usual servers: pcoder finds pyright,
+gopls, typescript-language-server (or TypeScript 7's `tsc --lsp`), rust-analyzer and clangd on PATH,
+in the Go bin folder, the npm folder and the virtual environment. Write it only to use a different
+server or add a language:
+
+```json
+{"python": {"command": ["pylsp"]}, "zig": {"command": ["zls"], "extensions": [".zig"]}}
+```
+
+**`skills/` - your own playbooks.** Each `*.md` file is one skill (the file name, letters, digits, `-`
+and `_`, is its name). Its first non-empty line, optionally written `Description: ...`, is shown to
+the agent in every conversation; the agent loads the whole file with `load_skill` when the task
+matches. Up to 30 skills are listed, 12,000 characters each. Good skills are short and concrete:
+commands you always use, conventions, checklists.
+
+This repository ships one example in `examples/skills/`: **`windows-pitfalls`**, a checklist for
+commands, scripts and builds that work elsewhere but fail on Windows (`.cmd` shims, the 260-character
+path limit, cp1252 console errors, line endings, stale PATH). The setup script offers to copy example
+skills into `~/.pcoder/skills/`; it never overwrites a skill you already have.
 
 ## Develop
 

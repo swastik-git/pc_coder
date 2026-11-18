@@ -190,6 +190,27 @@ class Setup:
         except EOFError:
             return ""
 
+    def install_skills(self) -> None:
+        """Copy the example skills into ~/.pcoder/skills (never overwriting your own)."""
+        source = ROOT / "examples" / "skills"
+        files = sorted(source.glob("*.md")) if source.is_dir() else []
+        if not files:
+            return
+        self.say("\nSkills")
+        target = Path.home() / ".pcoder" / "skills"
+        if not self.ask(f"  Copy {len(files)} example skill(s) into {target}? (yours are kept)", True):
+            return
+        for path in files:
+            dest = target / path.name
+            if dest.exists():
+                self.say(f"    {path.name}: you already have it; kept yours")
+            elif self.args.dry_run:
+                self.say(f"    [dry-run] copy {path.name} to {target}")
+            else:
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+                self.say(f"    copied {path.name}")
+
     def doctor(self) -> None:
         self.say("\nCheck")
         # Exit code 2 means a settings problem (on a first run: no API key yet). That is expected,
@@ -256,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     if setup.make_venv():
         setup.install_packages(choices)
         setup.write_env(choices)
+        setup.install_skills()
         setup.doctor()
     setup.summary()
     setup.start()
