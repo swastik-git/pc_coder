@@ -12,6 +12,13 @@ built and verified, what is not, and what to do next. `README.md` is the user gu
 - Demo folders used earlier: `D:\pcoder-demo`, `D:\pcoder-demo-js`, `D:\pcoder-run2`, `D:\pcoder-run3`,
   `D:\pcoder-js2`, `D:\pcoder-plan` (safe to delete)
 
+## Set up on a new machine
+
+`setup.bat` (Windows) or `sh setup.sh` (Linux/macOS) after cloning: asks about JS/TS, Go, Python and local
+embeddings, installs the language servers, creates `.venv`, installs pcoder, creates `.env`, runs the doctor and
+offers to start. Safe to rerun. `--yes`, `--dry-run`, `--skip-start` are supported. Only the Windows run was
+tested; the Linux/macOS path is untested.
+
 ## Run
 
 ```

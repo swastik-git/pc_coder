@@ -7,9 +7,29 @@ TypeScript and Go**, with basic support for Rust, Java, Kotlin, C#, Ruby and PHP
 
 ## Install
 
+**The easy way (Windows, Linux, macOS)** - needs only Python 3.12 or newer and git:
+
 ```
-git clone <this folder>   # or just use the folder you have
-cd personal-coder
+git clone https://github.com/swastik-git/pc_coder.git
+cd pc_coder
+setup.bat            # Windows
+sh setup.sh          # Linux / macOS
+```
+
+The setup script asks which languages you will use (JavaScript/TypeScript, Go, Python) and installs
+the matching language servers, asks whether you want local embeddings, creates a virtual
+environment (`.venv`) with pcoder in it, creates `.env` (it asks for your OpenRouter key; typing is
+hidden, or press Enter to add it later), runs `pcoder --doctor`, and offers to start pcoder in a
+folder you choose. Running it again is safe: it skips what is already in place. It makes no paid
+model or embedding requests. Options: `--yes` (accept defaults, no questions), `--dry-run` (show
+the steps, change nothing), `--skip-start`.
+
+It cannot install Node or Go for you (that needs administrator rights): if one is missing it prints
+the command to run (for example `winget install GoLang.Go`) and carries on.
+
+**By hand:**
+
+```
 python -m pip install -e ".[dev]"
 copy .env.example .env    # then fill in the three required values below
 python -m pcoder --doctor # checks your setup
@@ -120,6 +140,24 @@ Override or add servers in `~/.pcoder/lsp.json`:
   and recorded in `~/.pcoder/ledger.sqlite`.
 * MCP servers come **only** from your own `~/.pcoder/mcp.json`; a project cannot start programs.
   Tools that do not declare themselves read-only ask once per session.
+
+## What each file in the repository is for
+
+| File or folder | What it does |
+|---|---|
+| `setup.bat` / `setup.sh` | One-step setup on Windows / Linux and macOS. Thin launchers that call `scripts/setup.py`. |
+| `scripts/setup.py` | The setup program itself (standard library only, so it runs before anything is installed). |
+| `pcoder.bat` | Optional shortcut: put its folder on PATH to type `pcoder` instead of `python -m pcoder`. |
+| `packaging/build_binary.py` | Builds the single-file `dist/pcoder.exe` with PyInstaller (see below). |
+| `packaging/entry.py` | The entry point that build uses. |
+| `pyproject.toml` | Package definition: dependencies, optional extras (`dev`, `semantic`, `local-embed`), tool settings. |
+| `.env.example` | Template for your settings. Copy it to `.env`, which is git-ignored and holds your API key. |
+| `Makefile` | `make check` runs ruff, mypy and the tests; `make eval` runs the evaluation tasks. |
+| `.github/workflows/ci.yml` | Runs the checks on GitHub for every push. |
+| `.gitignore` | Keeps `.env`, `.venv`, `dist/`, `build/` and caches out of git. |
+| `src/pcoder/` | The program. `tests/` holds its tests. |
+| `HANDOFF.md` | Where the project stands: what is built, verified and not, and next steps. |
+| `REFERENCE-NOTES.md` | How pcoder compares with other coding agents. |
 
 ## Project files
 

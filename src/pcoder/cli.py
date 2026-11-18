@@ -237,7 +237,11 @@ def run_doctor(root: Path) -> int:
     try:
         cfg = load_config(env_file=files)
         print(f"model: {cfg.model}  via {cfg.base_url}")
-        print(f"API key: set ({len(cfg.api_key)} characters, not shown)")
+        if cfg.api_key.endswith("...") or cfg.api_key.lower() in ("sk-or-...", "your-key-here"):
+            print("API key: still the placeholder from .env.example - put your real key in .env")
+            code = 2
+        else:
+            print(f"API key: set ({len(cfg.api_key)} characters, not shown)")
         print(f"limits: context {cfg.context_limit:,} · session {cfg.session_token_budget:,} · "
               f"daily {cfg.daily_token_budget:,} tokens")
     except ConfigError as exc:
