@@ -398,6 +398,7 @@ class PcoderApp(App[None]):
         self._today_usd = 0.0
         self._tick_count = 0
         self._palette_hidden_for: str | None = None
+        self._turn_text_seen = False
         self._shell_blocks: dict[str, tuple[ShellBlock, float]] = {}
         self._tool_info: dict[str, tuple[str, dict[str, Any]]] = {}
         self._tool_outputs: dict[str, str] = {}
@@ -878,6 +879,7 @@ class PcoderApp(App[None]):
         await self._append(Static(Text("› " + text), classes="user"), "> " + text)
         run_after: str | None = None
         self._thinking = "Thinking"
+        self._turn_text_seen = False
         self._refresh_activity()
         try:
             async for ev in self.loop.run(text, cancellation=self._cancel):
@@ -981,6 +983,7 @@ class PcoderApp(App[None]):
                 if follow:
                     self.transcript.scroll_end(animate=False)
             self._reply_buf += ev["text"]
+            self._turn_text_seen = True
             if self._thinking:
                 self._thinking = ""
                 self._refresh_activity()
@@ -1027,6 +1030,11 @@ class PcoderApp(App[None]):
             await self._finish_assistant()
             if ev["stop_reason"] == "cancelled":
                 await self._notice("stopped", "notice")
+            elif ev["stop_reason"] == "end_turn" and not self._turn_text_seen:
+                # The model answered with nothing (even after the automatic retries). Say so,
+                # instead of leaving the screen blank.
+                await self._notice("The model sent an empty reply. Send your message again; if it keeps "
+                                   "happening, switch model with PCODER_MODEL in .env.", "error")
             elif ev["stop_reason"] not in ("end_turn", "plan_ready"):
                 await self._notice(f"stopped: {ev['stop_reason']} after {ev['steps']} steps")
         if kind not in ("token", "reasoning", "tool_output"):
