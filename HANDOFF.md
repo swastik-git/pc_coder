@@ -179,6 +179,14 @@ still being written.
 - Model check with the real eval suite: glm-5.3-flash 8/8 ($0.0148); claude-haiku-5.5 5/5 before the OpenRouter credits ran
   out (402 errors), about twice the cost per task. **The OpenRouter account needs a top-up.**
 
+### 2026-11-20 (health check)
+- Live check: `pcoder -p` answers, the key works, doctor is clean; a real task used `find_code`, `lsp` and `read_file`.
+- Bug found and fixed: the spend ledger's SQLite connection was used from a worker thread (embedding calls), so
+  `find_code` failed with "SQLite objects created in a thread can only be used in that same thread". The ledger now
+  locks one connection shared across threads. Regression test: `tests/test_health_fixes.py`.
+- One `lsp` diagnostics call failed in a live run and could not be reproduced afterwards (cold start, parallel calls
+  and warm calls all passed). Its message was not captured; if it happens again, the full tool result is needed.
+
 ### Manual test prompts
 Run on `D:\pcoder-e2e` (a throwaway project): load a skill, use the root-cause skill on the type error, `find_code`,
 `lsp` diagnostics and definition, read `spec.docx`, a diff from an edit, a background helper with `agent_status`,
