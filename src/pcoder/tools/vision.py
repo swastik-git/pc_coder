@@ -72,8 +72,20 @@ class ImageAnalyzer:
                  client: Any = None) -> None:
         self.model = model
         self._on_usage = on_usage
-        self._client = client or openai.OpenAI(base_url=base_url, api_key=api_key,
-                                               timeout=TIMEOUT_SECONDS, max_retries=1)
+        self._given_client = client
+        self._settings = (base_url, api_key)
+        self._made: Any = None
+
+    @property
+    def _client(self) -> Any:
+        """Built on first use: most sessions never look at an image."""
+        if self._given_client is not None:
+            return self._given_client
+        if self._made is None:
+            base_url, api_key = self._settings
+            self._made = openai.OpenAI(base_url=base_url, api_key=api_key,
+                                       timeout=TIMEOUT_SECONDS, max_retries=1)
+        return self._made
 
     def analyze(self, path: Path, question: str | None = None) -> str:
         mime, data = prepare_image(path)

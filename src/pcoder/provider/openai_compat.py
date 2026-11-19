@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -73,6 +74,7 @@ class OpenAICompatAdapter:
         }
         if tools:
             kwargs["tools"] = tools
+        stream = None
         try:
             stream = await self._client.chat.completions.create(**kwargs)
             async for raw in stream:
@@ -81,6 +83,14 @@ class OpenAICompatAdapter:
             raise AuthRejected(str(exc)) from exc
         except openai.OpenAIError as exc:
             raise ProviderError(str(exc)) from exc
+        finally:
+            # Esc, a stall timeout or an error may abandon the stream half-way: close the HTTP
+            # response now instead of leaving the connection open until garbage collection.
+            if stream is not None:
+                close = getattr(stream, "close", None)
+                if close is not None:
+                    with contextlib.suppress(Exception):
+                        await close()
 
 
 def build_adapter(cfg: LLMConfig) -> OpenAICompatAdapter:

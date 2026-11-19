@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +31,7 @@ from pcoder.provider.openai_compat import build_adapter
 from pcoder.security import register_secret
 from pcoder.session import SESSIONS_DIR, ActiveSession, todo_path
 from pcoder.skills import SKILLS_DIR, list_skills
+from pcoder.tokens import preload as preload_tokenizer
 from pcoder.tools.registry import READ_ONLY_TOOLS, build_tools
 from pcoder.tools.todo import TodoStore
 from pcoder.tools.vision import ImageAnalyzer
@@ -36,6 +39,15 @@ from pcoder.tools.workspace import Workspace
 from pcoder.verify import ProjectChecker
 
 MAX_PREAMBLE_FILES = 20
+WARMUP_DELAY = 1.5  # seconds after start-up before the code index is warmed
+log = logging.getLogger("pcoder.wiring")
+
+
+def _warm_index(index: CodeIndex) -> None:
+    try:
+        index.refresh()
+    except Exception:
+        log.exception("background index warm-up failed")
 
 
 @dataclass
@@ -104,6 +116,7 @@ def build_runtime(
     by default they live under ~/.pcoder. background=False turns off background research helpers
     (one-shot runs end before a helper could report back)."""
     register_secret(cfg.api_key)
+    preload_tokenizer()  # about half a second; loads while the rest is built
     workspace = Workspace(root)
     sessions_dir = (state_dir / "sessions") if state_dir else SESSIONS_DIR
     session = session or ActiveSession(root, base=sessions_dir)
@@ -111,7 +124,17 @@ def build_runtime(
     ledger = Ledger()
     checker = ProjectChecker(workspace)
     jobs = JobManager(workspace.root, (state_dir / "jobs") if state_dir else JOBS_DIR)
-    index = CodeIndex(workspace.root, (state_dir / "index") if state_dir else INDEX_DIR)
+    # Re-scan the folder at most once a second unless the agent itself wrote a file; scans of a big
+    # repository take tens of milliseconds and every code tool asks for one.
+    index = CodeIndex(workspace.root, (state_dir / "index") if state_dir else INDEX_DIR,
+                      min_refresh_interval=1.0)
+    workspace.on_change.append(lambda _rel: index.mark_dirty())
+    # Index the project in the background, so the first request does not wait for the scan. It
+    # starts a moment later: Python threads share one CPU lock, and starting it at once would
+    # slow down the start-up it is meant to hide.
+    warmup = threading.Timer(WARMUP_DELAY, _warm_index, args=(index,))
+    warmup.name, warmup.daemon = "index-warmup", True
+    warmup.start()
     skills_dir = (state_dir / "skills") if state_dir else (cfg.skills_dir or SKILLS_DIR)
     lsp = LspManager(workspace.root)
 
@@ -191,4 +214,5 @@ def build_runtime(
     specs, notes = load_specs(USER_CONFIG, workspace.root)
     mcp = McpManager(specs, approve, notes=notes) if (specs or notes) else None
     return Runtime(cfg, root, loop, session, todos, workspace, ledger, jobs, mcp, lsp, agents,
-                   closers=[agents.cancel_all, jobs.close, lsp.close, ledger.close])
+                   closers=[agents.cancel_all, warmup.cancel, lambda: warmup.join(5), jobs.close, lsp.close,
+                            ledger.close])

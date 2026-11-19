@@ -486,8 +486,9 @@ class PcoderApp(App[None]):
             self._today = self._ledger.spent_today()
             self._today_usd = self._ledger.dollars_today()
 
-    def status_text(self) -> str:
-        used = self.loop.estimate_tokens()
+    def status_text(self, used: int | None = None) -> str:
+        if used is None:
+            used = self.loop.estimate_tokens(approximate_ok=True)
         limit = getattr(self.loop, "_context_limit", None)
         ctx = f"ctx ~{used:,}/{limit:,} ({min(100, round(100 * used / limit))}%)" if limit else \
             f"ctx ~{used:,}"
@@ -514,7 +515,8 @@ class PcoderApp(App[None]):
         """The status line with colour: green when ready, yellow while working, red when the
         context is nearly full."""
         text = Text(no_wrap=True, overflow="ellipsis")
-        for i, part in enumerate(self.status_text().split(" · ")):
+        used = self.loop.estimate_tokens(approximate_ok=True)  # once per refresh, not per part
+        for i, part in enumerate(self.status_text(used).split(" · ")):
             if i:
                 text.append("  ·  ", style="dim")
             style = ""
@@ -525,17 +527,17 @@ class PcoderApp(App[None]):
             elif part == "ready":
                 style = "bold green"
             elif part.startswith("ctx"):
-                style = self._ctx_style()
+                style = self._ctx_style(used)
             elif part == self.model_label:
                 style = "bold"
             text.append(part, style=style)
         return text
 
-    def _ctx_style(self) -> str:
+    def _ctx_style(self, used: int) -> str:
         limit = getattr(self.loop, "_context_limit", None)
         if not limit:
             return ""
-        share = self.loop.estimate_tokens() / limit
+        share = used / limit
         return "bold red" if share >= 0.85 else "yellow" if share >= 0.6 else "green"
 
     def _refresh_status(self) -> None:
@@ -987,6 +989,9 @@ class PcoderApp(App[None]):
             if not self._reply_buf and self._thinking != "Reasoning":
                 self._thinking = "Reasoning"
                 self._refresh_activity()
+        elif kind == "status":
+            self._thinking = str(ev["text"])
+            self._refresh_activity()
         elif kind == "step_start":
             if not self._running_tools:
                 self._thinking = "Thinking"
@@ -1024,7 +1029,8 @@ class PcoderApp(App[None]):
                 await self._notice("stopped", "notice")
             elif ev["stop_reason"] not in ("end_turn", "plan_ready"):
                 await self._notice(f"stopped: {ev['stop_reason']} after {ev['steps']} steps")
-        self._refresh_status()
+        if kind not in ("token", "reasoning", "tool_output"):
+            self._refresh_status()
 
     @staticmethod
     def _shell_label(name: str, args: dict[str, Any]) -> str:

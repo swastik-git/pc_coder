@@ -152,6 +152,33 @@ gpt-oss-20b for lowest cost.
 - Pushed to `swastik-git/pc_coder` (private): commits `0c7f2ce`, `77a6b64`, `faff348`, `f251205`, `bbe9c9f`.
 - Last full test run: 585 passed, 2 skipped, ruff and mypy clean.
 
+### 2026-11-19 (code review and speed-ups)
+Bugs fixed:
+- The checks before "done" (py_compile, ruff, go build/vet, tsc, cargo) ran inside the event loop: the screen froze and Esc
+  did nothing for up to 180 s. They now run in a worker thread; the status row says "Checking the changed files".
+- Auto-context (an index scan) also ran inside the event loop on every message (60 ms warm, 1.2 s cold); now in a thread.
+- Command output was captured in full and cut to 200 KB afterwards, so a noisy command could use gigabytes of memory.
+  Now only the last 200 KB is kept while reading (90 MB of output: 0.6 MB peak memory).
+- py_compile ran as a separate process per file and wrote `__pycache__` folders into the project; now an in-process compile.
+- The model's HTTP stream was not closed when abandoned (Esc, stall timeout, error); it is now.
+- Esc did not stop a conversation summary in progress; it does now.
+- Edits replaced files without their permissions (scripts lost the executable bit on Linux/macOS); a failed write could
+  leave a `.pcoder-tmp` file. Both fixed.
+- A whitespace-tolerant edit of a file's last line added a newline the file did not have.
+- Text search without ripgrep matched globs like `src/*.py` against file names only (no results).
+- `lsp` project-wide symbol search walked `node_modules`.
+- Reading a background job's log loaded the whole file.
+Speed-ups (measured on this repository): runtime build 1.3 s -> 0.85 s (first) / 0.19 s; tokenizer loads in the background;
+OpenAI clients for images and embeddings are created on first use; the language-server check no longer runs `tsc --version`;
+the code index is warmed 1.5 s after start-up, skips re-scans when nothing changed (the agent's own writes mark it dirty),
+and caches symbols and keyword models (repeat `find_code` 446 ms -> 32 ms; auto-context 1,161 ms -> 37 ms); semantic search keeps
+vectors in memory; the status bar no longer redraws per streamed token; streamed replies and code re-render only what is
+still being written.
+- New test file `tests/test_review_fixes.py` (25 tests), including a guard against widget methods that shadow Textual
+  internals (the cause of two earlier hangs). Full run: 611 passed, 3 skipped; ruff and mypy clean.
+- Model check with the real eval suite: glm-5.3-flash 8/8 ($0.0148); claude-haiku-5.5 5/5 before the OpenRouter credits ran
+  out (402 errors), about twice the cost per task. **The OpenRouter account needs a top-up.**
+
 ### Manual test prompts
 Run on `D:\pcoder-e2e` (a throwaway project): load a skill, use the root-cause skill on the type error, `find_code`,
 `lsp` diagnostics and definition, read `spec.docx`, a diff from an edit, a background helper with `agent_status`,

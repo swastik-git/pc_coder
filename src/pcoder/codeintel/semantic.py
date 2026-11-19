@@ -18,7 +18,6 @@ from collections.abc import Callable
 from contextlib import closing
 from typing import Any, Protocol
 
-from pcoder.bm25 import BM25
 from pcoder.codeintel.index import TEST_PENALTY, CodeIndex, Hit, is_test_path
 
 log = logging.getLogger("pcoder.semantic")
@@ -53,8 +52,20 @@ class HttpEmbedder:
         self._model = model
         self._on_usage = on_usage
         self._openai = openai
-        self._client = client or openai.OpenAI(base_url=base_url, api_key=api_key,
-                                               timeout=REQUEST_TIMEOUT, max_retries=2)
+        self._given_client = client
+        self._settings = (base_url, api_key)
+        self._made: Any = None
+
+    @property
+    def _client(self) -> Any:
+        """Built on first use: many sessions never search code by description."""
+        if self._given_client is not None:
+            return self._given_client
+        if self._made is None:
+            base_url, api_key = self._settings
+            self._made = self._openai.OpenAI(base_url=base_url, api_key=api_key,
+                                             timeout=REQUEST_TIMEOUT, max_retries=2)
+        return self._made
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         try:
@@ -158,6 +169,9 @@ class SemanticSearch:
         self.embedder = embedder
         self.disabled_reason: str | None = None
         self._lock = threading.Lock()
+        # Vectors already read from the database stay in memory: a search then reads only the
+        # vectors of code that changed, not every vector of the project again.
+        self._vectors: dict[str, array[float]] = {}
         with closing(index.connect()) as conn, conn:
             conn.execute("CREATE TABLE IF NOT EXISTS embeddings (key TEXT NOT NULL, model TEXT NOT NULL,"
                          " vec BLOB NOT NULL, PRIMARY KEY (key, model))")
@@ -173,15 +187,16 @@ class SemanticSearch:
         return len(have), len(keys)
 
     def _stored(self, keys: set[str]) -> dict[str, array[float]]:
-        out: dict[str, array[float]] = {}
-        with closing(self.index.connect()) as conn:
-            for key, vec in conn.execute("SELECT key, vec FROM embeddings WHERE model = ?",
-                                         (self.embedder.name,)):
-                if key in keys:
-                    arr = array("f")
-                    arr.frombytes(vec)
-                    out[key] = arr
-        return out
+        missing = keys - self._vectors.keys()
+        if missing:
+            with closing(self.index.connect()) as conn:
+                for key, vec in conn.execute("SELECT key, vec FROM embeddings WHERE model = ?",
+                                             (self.embedder.name,)):
+                    if key in missing:
+                        arr = array("f")
+                        arr.frombytes(vec)
+                        self._vectors[key] = arr
+        return {k: self._vectors[k] for k in keys if k in self._vectors}
 
     def _embed_missing(self, texts: dict[str, str]) -> int:
         """Embed up to EMBED_PER_CALL chunks that have no vector yet. Returns how many were added."""
@@ -191,10 +206,12 @@ class SemanticSearch:
         for start in range(0, len(missing), BATCH):
             batch = missing[start:start + BATCH]
             vectors = self.embedder.embed([texts[k] for k in batch])
+            unit = [normalise(v) for v in vectors]
             with closing(self.index.connect()) as conn, conn:
                 conn.executemany(
                     "INSERT OR REPLACE INTO embeddings (key, model, vec) VALUES (?,?,?)",
-                    [(k, self.embedder.name, normalise(v).tobytes()) for k, v in zip(batch, vectors, strict=True)])
+                    [(k, self.embedder.name, u.tobytes()) for k, u in zip(batch, unit, strict=True)])
+            self._vectors.update(zip(batch, unit, strict=True))
             added += len(batch)
         return added
 
@@ -204,6 +221,8 @@ class SemanticSearch:
                                                 (self.embedder.name,)) if r[0] not in live]
             conn.executemany("DELETE FROM embeddings WHERE key = ? AND model = ?",
                              [(k, self.embedder.name) for k in stale])
+        for key in [k for k in self._vectors if k not in live]:
+            del self._vectors[key]
 
     def search(self, query: str, limit: int = 8) -> tuple[list[Hit], str]:
         """(hits, note). Blends meaning (embeddings) with keywords (BM25)."""
@@ -212,18 +231,17 @@ class SemanticSearch:
         if not hits:
             return [], ""
         hits = hits[:MAX_CHUNKS]
-        texts = {self._key(chunk_text(h)): chunk_text(h) for h in hits}
+        chunks = [chunk_text(h) for h in hits]  # built once per hit, not three times
+        keys = [self._key(c) for c in chunks]
+        texts = dict(zip(keys, chunks, strict=True))
         with self._lock:
             self._prune(set(texts))
             self._embed_missing(texts)
             query_vec = normalise(self.embedder.embed([query])[0])
             stored = self._stored(set(texts))
-        keys = [self._key(chunk_text(h)) for h in hits]
         have = [i for i, k in enumerate(keys) if k in stored]
         semantic = [have[i] for i, _ in cosine_rank(query_vec, [stored[keys[j]] for j in have])]
-        docs = [f"{h.symbol.qualified} {h.symbol.qualified} {h.symbol.signature} {h.symbol.doc} "
-                f"{h.path} {h.symbol.snippet}" for h in hits]
-        keyword = [i for i, _ in BM25(docs).top(query, 60)]
+        keyword = [i for i, _ in self.index.keyword_model().top(query, 60) if i < len(hits)]
         fused = fuse([semantic[:60], keyword], limit * 3)
         ranked = []
         for position, i in enumerate(fused):

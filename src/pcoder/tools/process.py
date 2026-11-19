@@ -1,6 +1,9 @@
 """Run external commands safely: no stdin, a hard timeout, and the whole process tree is
 killed on timeout or on user cancellation (a plain subprocess timeout leaves child processes
-such as test runners running)."""
+such as test runners running).
+
+Output is read as it arrives and only the last MAX_STREAM_CHARS of each stream are kept, so a
+command that prints gigabytes (a runaway loop, `yes`, a huge log) cannot exhaust memory."""
 
 from __future__ import annotations
 
@@ -11,11 +14,14 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 MAX_STREAM_CHARS = 200_000  # keep the last 200 KB of any stream
 POLL_SECONDS = 0.2
+READ_CHUNK = 8192
+DRAIN_SECONDS = 5
 
 # Set by the UI when the user presses Esc or Ctrl+C; running commands notice within 0.2 s.
 CANCEL = threading.Event()
@@ -36,7 +42,7 @@ class CommandResult:
         return self.stdout
 
 
-def _kill_tree(proc: subprocess.Popen[str]) -> None:
+def _kill_tree(proc: subprocess.Popen[Any]) -> None:
     try:
         if sys.platform == "win32":
             subprocess.run(
@@ -49,12 +55,41 @@ def _kill_tree(proc: subprocess.Popen[str]) -> None:
         proc.kill()
 
 
-def _drain(proc: subprocess.Popen[str]) -> tuple[str, str]:
-    try:
-        out, err = proc.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
-        return "", ""
-    return out or "", err or ""
+class _TailReader:
+    """Reads a stream in a thread and keeps only its last `limit` characters."""
+
+    def __init__(self, stream: IO[str] | None, limit: int = MAX_STREAM_CHARS) -> None:
+        self._limit = limit
+        self._chunks: deque[str] = deque()
+        self._size = 0
+        self.dropped = 0
+        self._thread: threading.Thread | None = None
+        if stream is not None:
+            self._thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+            self._thread.start()
+
+    def _read(self, stream: IO[str]) -> None:
+        try:
+            for chunk in iter(lambda: stream.read(READ_CHUNK), ""):
+                self._chunks.append(chunk)
+                self._size += len(chunk)
+                while self._size - len(self._chunks[0]) >= self._limit:
+                    old = self._chunks.popleft()
+                    self._size -= len(old)
+                    self.dropped += len(old)
+        except (OSError, ValueError):
+            pass  # the stream was closed because the process was killed
+
+    def text(self, wait: float = DRAIN_SECONDS) -> str:
+        if self._thread is not None:
+            self._thread.join(wait)
+        joined = "".join(self._chunks)
+        if len(joined) > self._limit:
+            self.dropped += len(joined) - self._limit
+            joined = joined[-self._limit:]
+        if self.dropped:
+            return f"[... {self.dropped:,} earlier characters not kept ...]\n{joined}"
+        return joined
 
 
 def run_command(
@@ -82,19 +117,28 @@ def run_command(
     except OSError as exc:
         return CommandResult(127, "", f"could not start command: {exc}")
 
+    out, err = _TailReader(proc.stdout), _TailReader(proc.stderr)
     deadline = time.monotonic() + timeout
+    stopped: str | None = None
     while True:
         try:
-            out, err = proc.communicate(timeout=POLL_SECONDS)
-            return CommandResult(proc.returncode, out[-MAX_STREAM_CHARS:], err[-MAX_STREAM_CHARS:])
+            proc.wait(timeout=POLL_SECONDS)
+            break
         except subprocess.TimeoutExpired:
             if CANCEL.is_set():
+                stopped = "cancelled"
+            elif time.monotonic() >= deadline:
+                stopped = "timed_out"
+            if stopped:
                 _kill_tree(proc)
-                out, err = _drain(proc)
-                return CommandResult(None, out[-MAX_STREAM_CHARS:], err[-MAX_STREAM_CHARS:],
-                                     cancelled=True)
-            if time.monotonic() >= deadline:
-                _kill_tree(proc)
-                out, err = _drain(proc)
-                return CommandResult(None, out[-MAX_STREAM_CHARS:], err[-MAX_STREAM_CHARS:],
-                                     timed_out=True)
+                try:
+                    proc.wait(timeout=DRAIN_SECONDS)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                break
+    result = CommandResult(None if stopped else proc.returncode, out.text(), err.text(),
+                           timed_out=stopped == "timed_out", cancelled=stopped == "cancelled")
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            stream.close()
+    return result

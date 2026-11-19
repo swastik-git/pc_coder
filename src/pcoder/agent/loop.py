@@ -107,6 +107,7 @@ class AgentLoop:
         context_hint: Callable[[str], str] | None = None,
     ) -> None:
         self._context_hint = context_hint
+        self._cancellation: asyncio.Event | None = None  # the current request's, for summaries
         self._notices = notices
         self._preamble = preamble
         self._pending_todos = pending_todos
@@ -151,10 +152,11 @@ class AgentLoop:
         body = [m for m in saved if m.get("role") != "system"]
         self.messages = [{"role": "system", "content": self._system}] + body
 
-    def estimate_tokens(self) -> int:
-        """Tokens the next request would use (messages plus tool definitions), calibrated."""
-        raw = (self._estimator.raw_messages(self.messages)
-               + self._estimator.raw_tools(self._tool_specs()))
+    def estimate_tokens(self, *, approximate_ok: bool = False) -> int:
+        """Tokens the next request would use (messages plus tool definitions), calibrated.
+        approximate_ok: do not wait for the tokenizer to finish loading (for display only)."""
+        raw = (self._estimator.raw_messages(self.messages, approximate_ok=approximate_ok)
+               + self._estimator.raw_tools(self._tool_specs(), approximate_ok=approximate_ok))
         return self._estimator.estimate(raw)
 
     def shrink_old_tool_output(
@@ -240,7 +242,8 @@ class AgentLoop:
         for model in ([self._summary_model, None] if self._summary_model else [None]):
             final = None
             async for kind, payload in self._streamer.stream(
-                request, None, max_tokens=COMPACT_MAX_TOKENS, model=model
+                request, None, max_tokens=COMPACT_MAX_TOKENS, model=model,
+                cancellation=self._cancellation,  # Esc also stops a long summary
             ):
                 if kind == "final":
                     final = payload
@@ -434,9 +437,11 @@ class AgentLoop:
         self, user_text: str, cancellation: asyncio.Event | None = None
     ) -> AsyncIterator[AgentEvent]:
         self.repair_messages()
+        self._cancellation = cancellation
         if self._context_hint:
             try:
-                extra = self._context_hint(user_text)
+                # It scans the code index; in a worker thread the interface stays responsive.
+                extra = await asyncio.to_thread(self._context_hint, user_text)
             except Exception:
                 log.exception("auto-context failed")
                 extra = ""
@@ -541,7 +546,10 @@ class AgentLoop:
                         yield {"type": "recovery", "reason": "answer was cut off; continuing"}
                         continue
                 if self._before_done and self.mode == "execute" and verify_attempts < MAX_VERIFY_RETRIES:
-                    problem_text = self._before_done()
+                    yield {"type": "status", "text": "Checking the changed files"}
+                    # Syntax, lint and build checks can take minutes (go build, tsc); run them in a
+                    # worker thread so the screen keeps updating and Esc still works.
+                    problem_text = await asyncio.to_thread(self._before_done)
                     if problem_text:
                         verify_attempts += 1
                         self.messages.append({"role": "assistant", "content": response.text})

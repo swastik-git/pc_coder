@@ -599,12 +599,20 @@ class LspManager:
         self._lock = threading.Lock()
 
     def installed(self) -> dict[str, str]:
-        """server key -> resolved executable, for the servers found on this machine."""
+        """server key -> executable, for the servers found on this machine. Only PATH lookups:
+        the exact command (for TypeScript, which server) is worked out when one is started."""
         out = {}
         for spec in self.specs:
-            found = resolve_command(spec, self.root, self._resolved)
-            if found:
-                out[spec.key] = found[0]
+            resolved = self._resolved.get(spec.key)
+            if resolved:
+                out[spec.key] = resolved[0]
+                continue
+            exe = which(spec.command[0])
+            if exe is None and spec.key == "typescript":
+                local = self.root / "node_modules" / ".bin" / ("tsc.cmd" if sys.platform == "win32" else "tsc")
+                exe = str(local) if local.is_file() else which("tsc")
+            if exe:
+                out[spec.key] = exe
         return out
 
     def status(self) -> str:

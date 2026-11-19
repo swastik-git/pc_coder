@@ -281,6 +281,8 @@ class CodeBlock(Vertical):
         self._body: Horizontal | None = None
         self._gutter = GutterStatic(classes="gutter")
         self._code = Static(classes="code-text")
+        self._hl_key: tuple[str, str] | None = None  # (language, all lines but the last)
+        self._hl_lines: list[Text] = []
 
     def lines(self) -> list[str]:
         return self.code.split("\n")
@@ -296,13 +298,23 @@ class CodeBlock(Vertical):
         shown = self.lines()[:self._max_rows]
         width = len(str(self.start + len(shown) - 1))
         gutter = Text("\n".join(f"{self.start + i:>{width}}" for i in range(len(shown))), style=GUTTER)
-        code = Text("\n").join(highlight_lines("\n".join(shown), self.lang))
+        code = Text("\n").join(self._highlight(shown))
         code.no_wrap = True
         more = len(self.lines()) - len(shown)
         if more > 0:
             gutter.append("\n" + " " * width)
             code.append(f"\n… {more} more lines (copy takes all of them)", style="dim")
         return gutter, code
+
+    def _highlight(self, shown: list[str]) -> list[Text]:
+        """While code streams in, only its last (unfinished) line changes between updates: reuse
+        the highlighting of the lines above it until a new line is completed."""
+        head = "\n".join(shown[:-1])
+        if self._hl_key == (self.lang, head) and shown:
+            return [*self._hl_lines, *highlight_lines(shown[-1], self.lang)]
+        lines = highlight_lines("\n".join(shown), self.lang)
+        self._hl_key, self._hl_lines = (self.lang, head), lines[:-1] if shown else []
+        return lines
 
     def compose(self):  # type: ignore[no-untyped-def]
         header = _header(self.path, self.lang, "", lambda: self.code,
@@ -525,15 +537,34 @@ class ProseView(Static):
         super().__init__(classes="assistant")
         self.source = text
         self._streaming = streaming
-        self.update(render_markdown(text, streaming=streaming))
+        self._done_source = ""  # finished paragraphs (before the last blank line) ...
+        self._done_text = Text()  # ... and their rendering, reused while the rest streams
+        self.update(self._markdown(text, streaming))
         self.display = bool(text.strip())
 
     def set_text(self, text: str, streaming: bool) -> None:
         if text == self.source and streaming == self._streaming:
             return
         self.source, self._streaming = text, streaming
-        self.update(render_markdown(text, streaming=streaming))
+        self.update(self._markdown(text, streaming))
         self.display = bool(text.strip())
+
+    def _markdown(self, text: str, streaming: bool) -> Text:
+        """While streaming, only the paragraph being written is rendered again; paragraphs that
+        ended with a blank line render the same however the text continues, so they are cached.
+        The final call renders the whole text once."""
+        cut = text.rfind("\n\n") if streaming else -1
+        if cut <= 0:
+            return render_markdown(text, streaming=streaming)
+        done, tail = text[:cut], text[cut + 2:]
+        if done != self._done_source:
+            self._done_source, self._done_text = done, render_markdown(done)
+        out = self._done_text.copy()
+        rendered_tail = render_markdown(tail, streaming=True)
+        if rendered_tail.plain:
+            out.append("\n\n")
+            out.append_text(rendered_tail)
+        return out
 
 
 class StreamingReply(Vertical):

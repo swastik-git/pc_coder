@@ -10,6 +10,7 @@ import hashlib
 import os
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -60,8 +61,15 @@ class Hit:
 
 
 class CodeIndex:
-    def __init__(self, root: Path, base: Path = INDEX_DIR) -> None:
+    def __init__(self, root: Path, base: Path = INDEX_DIR, min_refresh_interval: float = 0.0) -> None:
+        """min_refresh_interval: skip re-scanning the folder if it was scanned this recently and
+        nothing was reported changed (mark_dirty). 0 always re-scans."""
         self.root = root.resolve()
+        self._min_interval = min_refresh_interval
+        self._last_refresh = 0.0
+        self._dirty = True
+        self._generation = 0  # bumped whenever the index content changes
+        self._cache: dict[str, tuple[int, object]] = {}
         digest = hashlib.sha256(str(self.root).encode("utf-8")).hexdigest()[:16]
         base.mkdir(parents=True, exist_ok=True)
         self._db = base / f"{digest}.sqlite"
@@ -99,9 +107,27 @@ class CodeIndex:
                     return found
         return found
 
+    def mark_dirty(self) -> None:
+        """A file was written: the next query re-scans even within min_refresh_interval."""
+        self._dirty = True
+
+    def _cached(self, name: str, build):  # type: ignore[no-untyped-def]
+        """A value derived from the whole index (all symbols, keyword models), rebuilt only when
+        the index content changed."""
+        hit = self._cache.get(name)
+        if hit is not None and hit[0] == self._generation:
+            return hit[1]
+        value = build()
+        self._cache[name] = (self._generation, value)
+        return value
+
     def refresh(self) -> tuple[int, int]:
         """Bring the index up to date. Returns (files parsed again, files removed)."""
+        if (not self._dirty and self._min_interval
+                and time.monotonic() - self._last_refresh < self._min_interval):
+            return 0, 0
         with self._lock:
+            self._dirty = False
             current = self._scan()
             with closing(self._connect()) as conn, conn:
                 known = {r["path"]: (r["mtime_ns"], r["size"])
@@ -112,6 +138,9 @@ class CodeIndex:
                     self._forget(conn, path)
                 for path in changed:
                     self._index_file(conn, path, *current[path])
+            if changed or removed:
+                self._generation += 1
+            self._last_refresh = time.monotonic()
         return len(changed), len(removed)
 
     @staticmethod
@@ -180,8 +209,12 @@ class CodeIndex:
         return [self._hit(r) for r in rows]
 
     def _all_symbols(self) -> list[Hit]:
-        with closing(self._connect()) as conn:
-            return [self._hit(r) for r in conn.execute("SELECT * FROM symbols")]
+        """Every symbol (fresh Hit objects each call, so callers may set scores freely)."""
+        def load() -> list[Hit]:
+            with closing(self._connect()) as conn:
+                return [self._hit(r) for r in conn.execute("SELECT * FROM symbols")]
+        cached: list[Hit] = self._cached("symbols", load)
+        return [Hit(h.path, h.symbol) for h in cached]
 
     def search_symbols(self, query: str, limit: int = 20) -> list[Hit]:
         """Rank by how well the symbol *name* matches: exact, prefix, substring, then words."""
@@ -191,7 +224,8 @@ class CodeIndex:
             return []
         hits = self._all_symbols()
         scored: list[Hit] = []
-        words = BM25([h.symbol.qualified for h in hits]).top(query, limit * 3) if hits else []
+        names = self._cached("bm25-names", lambda: BM25([h.symbol.qualified for h in hits])) if hits else None
+        words = names.top(query, limit * 3) if names else []
         bm25_score = dict(words)
         for i, h in enumerate(hits):
             name = h.symbol.name.lower()
@@ -209,16 +243,24 @@ class CodeIndex:
         scored.sort(key=lambda h: (-h.score, h.path, h.symbol.line))
         return scored[:limit]
 
+    def keyword_model(self) -> BM25:
+        """BM25 over every symbol's name, signature, docs, path and body preview, in the order of
+        _all_symbols(). Built once per index content."""
+        def build() -> BM25:
+            return BM25([f"{h.symbol.qualified} {h.symbol.qualified} {h.symbol.signature} "
+                         f"{h.symbol.doc} {h.path} {h.symbol.snippet}" for h in self._all_symbols()])
+        model: BM25 = self._cached("bm25-code", build)
+        return model
+
     def find_code(self, query: str, limit: int = 8) -> list[Hit]:
         """Describe what you want; ranks symbols by name, signature, docs and a body preview."""
         self.refresh()
         hits = self._all_symbols()
         if not hits:
             return []
-        docs = [f"{h.symbol.qualified} {h.symbol.qualified} {h.symbol.signature} {h.symbol.doc} "
-                f"{h.path} {h.symbol.snippet}" for h in hits]
+        model = self.keyword_model()
         ranked = []
-        for i, score in BM25(docs).top(query, limit * 4):
+        for i, score in model.top(query, limit * 4):
             hits[i].score = score * (TEST_PENALTY if is_test_path(hits[i].path) else 1.0)
             ranked.append(hits[i])
         ranked.sort(key=lambda h: -h.score)  # tests rank below the code they exercise

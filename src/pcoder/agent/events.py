@@ -88,9 +88,16 @@ class UsageEvent(TypedDict):
     completion_tokens: int
 
 
+class StatusEvent(TypedDict):
+    """What the agent is doing between visible steps (for a status line; not a transcript entry)."""
+    type: Literal["status"]
+    text: str
+
+
 AgentEvent = (
     TokenEvent
     | ReasoningEvent
+    | StatusEvent
     | StepStartEvent
     | ToolStartEvent
     | ToolOutputEvent

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,13 @@ from pcoder.lsp import (
     uri_to_path,
     utf16_to_column,
 )
-from pcoder.tools.workspace import Workspace, WorkspaceError, _write_bytes_text, cap_output
+from pcoder.tools.workspace import (
+    SKIP_DIRS,
+    Workspace,
+    WorkspaceError,
+    _write_bytes_text,
+    cap_output,
+)
 
 ACTIONS = ("hover", "definition", "type_definition", "implementation", "references", "symbols",
            "diagnostics")
@@ -203,15 +210,19 @@ class LspTools:
         return "\n".join(lines[:MAX_RESULTS]) or f"no symbols matching '{query}'"
 
     def _any_source(self) -> Path | None:
+        """A source file of an installed language, to pick a server for project-wide search.
+        Skipped folders (node_modules, .git, build output ...) are never entered, so this stays
+        fast in large JavaScript repositories."""
         installed = set(self.manager.installed())
-        for spec in self.manager.specs:
-            if spec.key not in installed:
-                continue
-            for ext in spec.extensions:
-                for found in self.ws.root.rglob(f"*{ext}"):
-                    if not any(part in {"node_modules", ".git", ".venv", "venv", "vendor"}
-                               for part in found.parts):
-                        return found
+        wanted = {ext: spec.key for spec in self.manager.specs if spec.key in installed
+                  for ext in spec.extensions}
+        if not wanted:
+            return None
+        for dirpath, dirnames, filenames in os.walk(self.ws.root):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+            for name in sorted(filenames):
+                if os.path.splitext(name)[1].lower() in wanted:
+                    return Path(dirpath, name)
         return None
 
     # ----- rename ---------------------------------------------------------------------------

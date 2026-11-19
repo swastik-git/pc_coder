@@ -8,6 +8,7 @@ of them are stopped when pcoder exits.
 from __future__ import annotations
 
 import atexit
+import os
 import subprocess
 import sys
 import threading
@@ -162,7 +163,11 @@ class JobManager:
         self.poll()
         job = self._get(job_id)
         try:
-            text = job.log_path.read_bytes()[-200_000:].decode("utf-8", errors="replace")
+            with job.log_path.open("rb") as fh:  # read only the end: a log can be huge
+                fh.seek(0, os.SEEK_END)
+                size = fh.tell()
+                fh.seek(max(0, size - 200_000))
+                text = fh.read().decode("utf-8", errors="replace")
         except OSError as exc:
             return f"could not read the log: {exc}"
         tail = "\n".join(text.splitlines()[-max(1, min(int(lines), 400)):])

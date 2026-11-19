@@ -73,8 +73,8 @@ class ProjectChecker:
         path = self._ws.root / rel
         ext = path.suffix.lower()
         if ext == ".py":
-            res = self._run([sys.executable, "-m", "py_compile", rel])
-            return [f"py_compile failed for {rel}:\n{_text(res)}"] if _failed(res) else []
+            problem = _python_syntax_problem(path, rel)
+            return [f"py_compile failed for {rel}:\n{problem}"] if problem else []
         if ext in (".js", ".mjs", ".cjs"):
             res = self._run(["node", "--check", rel])
             if _failed(res) and not any(noise in res.output for noise in NODE_MODULE_NOISE):
@@ -161,6 +161,27 @@ def _failed(res: CommandResult) -> bool:
 
 def _text(res: CommandResult) -> str:
     return (res.output or "").strip()
+
+
+def _python_syntax_problem(path: Path, rel: str) -> str | None:
+    """Compile the file in this process: the same check as py_compile, without starting a Python
+    process per file and without writing __pycache__ folders into the user's project."""
+    try:
+        if path.stat().st_size > MAX_PARSE_BYTES:
+            return None
+        source = path.read_bytes()
+    except OSError:
+        return None
+    try:
+        compile(source, rel, "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        where = f'  File "{rel}", line {exc.lineno}'
+        line = (exc.text or "").rstrip()
+        pointer = f"\n    {line}\n    {' ' * max((exc.offset or 1) - 1, 0)}^" if line else ""
+        return f"{where}{pointer}\n{type(exc).__name__}: {exc.msg}"
+    except ValueError as exc:  # for example a null byte in the source
+        return f"{rel}: {exc}"
+    return None
 
 
 def _parse_problem(path: Path, rel: str, parse) -> list[str]:  # type: ignore[no-untyped-def]

@@ -6,10 +6,12 @@ so diffs only show real changes on any operating system.
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import os
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from pcoder.tools.process import run_command
@@ -81,14 +83,18 @@ def _apply_one(text: str, old: str, new: str, replace_all: bool = False) -> str:
             "unique"
         )
     start = hits[0]
+    end = start + len(wanted)
     file_indent = _leading_ws(file_lines[start])
     old_indent = _leading_ws(old_lines[0])
     new_lines = []
     for line in new.splitlines():
         if file_indent != old_indent and line.startswith(old_indent):
             line = file_indent + line[len(old_indent):]
-        new_lines.append(line + "\n")
-    return "".join(file_lines[:start]) + "".join(new_lines) + "".join(file_lines[start + len(wanted):])
+        new_lines.append(line)
+    replacement = "\n".join(new_lines)
+    if new_lines and (end < len(file_lines) or file_lines[end - 1].endswith("\n")):
+        replacement += "\n"
+    return "".join(file_lines[:start]) + replacement + "".join(file_lines[end:])
 
 
 def _leading_ws(line: str) -> str:
@@ -96,11 +102,20 @@ def _leading_ws(line: str) -> str:
 
 
 def _write_bytes_text(path: Path, text: str) -> None:
-    """Write text exactly as given (no newline translation), atomically."""
+    """Write text exactly as given (no newline translation), atomically, keeping the existing
+    file's permissions (an edited script stays executable)."""
     tmp = path.with_name(path.name + ".pcoder-tmp")
-    with tmp.open("w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
-    tmp.replace(path)
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        if path.exists():
+            with contextlib.suppress(OSError):
+                shutil.copymode(path, tmp)
+        tmp.replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 class Workspace:
@@ -108,6 +123,7 @@ class Workspace:
         self.root = Path(root).resolve()
         self.touched: set[str] = set()  # files written or edited this turn (relative paths)
         self.session_touched: set[str] = set()  # ... and over the whole session
+        self.on_change: list[Callable[[str], None]] = []  # called with each changed path
 
     # ----- paths ---------------------------------------------------------
 
@@ -125,6 +141,11 @@ class Workspace:
     def _mark(self, rel: str) -> None:
         self.touched.add(rel)
         self.session_touched.add(rel)
+        self._changed(rel)
+
+    def _changed(self, rel: str) -> None:
+        for listener in self.on_change:
+            listener(rel)
 
     def rel(self, p: Path) -> str:
         return p.relative_to(self.root).as_posix()
@@ -221,6 +242,7 @@ class Workspace:
             raise WorkspaceError(f"not a file (only single files can be deleted): {path}")
         p.unlink()
         self.touched.discard(self.rel(p))
+        self._changed(self.rel(p))
         return f"deleted {self.rel(p)}"
 
     # ----- listing and searching ----------------------------------------
@@ -309,9 +331,11 @@ class Workspace:
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
             for name in filenames:
-                if not fnmatch.fnmatch(name, glob) or is_denied_name(name):
+                if is_denied_name(name):
                     continue
                 fp = Path(dirpath) / name
+                if not (fnmatch.fnmatch(name, glob) or ("/" in glob and fnmatch.fnmatch(self.rel(fp), glob))):
+                    continue
                 try:
                     if fp.stat().st_size > MAX_FILE_BYTES:
                         continue
